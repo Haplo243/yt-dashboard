@@ -148,9 +148,12 @@ const cf = new Intl.NumberFormat('de-DE', {notation:'compact', maximumFractionDi
 
 let timer = null, lastData = [];
 
+// Fällt auf den Arbeitsspeicher zurück, wenn der Browser nichts speichern darf
+const mem = {};
+let storageOk = true;
 const store = {
-  get(k, d){ try{ const v = localStorage.getItem(k); return v == null ? d : JSON.parse(v);}catch{ return d; } },
-  set(k, v){ localStorage.setItem(k, JSON.stringify(v)); }
+  get(k, d){ if (k in mem) return mem[k]; try{ const v = localStorage.getItem(k); return v == null ? d : JSON.parse(v);}catch{ return d; } },
+  set(k, v){ mem[k] = v; try{ localStorage.setItem(k, JSON.stringify(v)); }catch{ storageOk = false; } }
 };
 
 async function api(path, params){
@@ -232,6 +235,7 @@ async function load(){
     store.set(LS.hist, hist);
     render();
     $('status').textContent = 'Stand ' + new Date().toLocaleTimeString('de-DE');
+    if (!storageOk) $('error').innerHTML = '<div class="err">⚠ Dieser Browser darf nichts speichern – der Schlüssel ist nach dem Schließen wieder weg. Öffne die Seite in Chrome oder Safari.</div>';
     $("sortBar").style.display = "";
   }catch(e){
     $('error').innerHTML = '<div class="err">⚠ ' + esc(e.message) + '</div>';
