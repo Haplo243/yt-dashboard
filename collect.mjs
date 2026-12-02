@@ -82,33 +82,52 @@ hist.points = hist.points.filter(p => point.t - p.t < KEEP_MS);
 
 // ---- Wiedergabezeit (YouTube Analytics, braucht eine Anmeldung pro Kanal) ----
 // Secrets: GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET, YT_RT_1 … YT_RT_8 (ein Zugangscode pro Kanal).
-// Google liefert die Wiedergabezeit nur pro Tag und 2–3 Tage verzögert, daher reicht ein Abruf alle 6 Stunden.
+// Google liefert die Wiedergabezeit nur pro Tag und 2–3 Tage verzögert, daher reicht ein Abruf alle 3 Stunden.
 const CID = process.env.GOOGLE_CLIENT_ID, CSEC = process.env.GOOGLE_CLIENT_SECRET;
 const tokens = Object.keys(process.env).filter(k => /^YT_RT_\d+$/.test(k)).sort().map(k => [k, process.env[k].trim()]).filter(([, v]) => v);
-const due = !hist.watch || Date.now() - hist.watch.t > 6 * 3600e3 || process.env.GITHUB_EVENT_NAME === 'workflow_dispatch';
+const due = !hist.watch || Date.now() - hist.watch.t > 3 * 3600e3 || Object.keys(hist.watch.errors || {}).length > 0; // nach einem Fehler gleich beim nächsten Lauf nochmal
 if (CID && CSEC && tokens.length && due) {
-  const watch = { t: Date.now(), ch: {}, errors: {} };
+  const old = hist.watch || {};
+  const watch = { t: Date.now(), ch: {}, errors: {}, fails: {}, tokenCh: { ...(old.tokenCh || {}) } };
   const day = d => d.toISOString().slice(0, 10);
   const end = new Date(), start = new Date(Date.now() - 35 * 864e5);
+  const fetchOne = async rt => {
+    const tr = await fetch('https://oauth2.googleapis.com/token', {
+      method: 'POST',
+      body: new URLSearchParams({ client_id: CID, client_secret: CSEC, refresh_token: rt, grant_type: 'refresh_token' })
+    }).then(r => r.json());
+    if (!tr.access_token) { const e = new Error('Anmeldung abgelaufen (' + (tr.error || 'unbekannt') + ')'); e.auth = true; throw e; }
+    const auth = { headers: { Authorization: 'Bearer ' + tr.access_token } };
+    const me = await fetch('https://www.googleapis.com/youtube/v3/channels?part=id&mine=true', auth).then(r => r.json());
+    const id = me.items?.[0]?.id;
+    if (!id) throw new Error('Kein Kanal zu diesem Zugang');
+    const q = new URLSearchParams({ ids: 'channel==MINE', startDate: day(start), endDate: day(end),
+      metrics: 'estimatedMinutesWatched,views', dimensions: 'day', sort: 'day' });
+    const rep = await fetch('https://youtubeanalytics.googleapis.com/v2/reports?' + q, auth).then(r => r.json());
+    if (rep.error) throw new Error(rep.error.message);
+    return [id, (rep.rows || []).map(([d, min, v]) => [d, min, v])];
+  };
   for (const [name, rt] of tokens) {
-    try {
-      const tr = await fetch('https://oauth2.googleapis.com/token', {
-        method: 'POST',
-        body: new URLSearchParams({ client_id: CID, client_secret: CSEC, refresh_token: rt, grant_type: 'refresh_token' })
-      }).then(r => r.json());
-      if (!tr.access_token) throw new Error('Anmeldung abgelaufen (' + (tr.error || 'unbekannt') + ')');
-      const auth = { headers: { Authorization: 'Bearer ' + tr.access_token } };
-      const me = await fetch('https://www.googleapis.com/youtube/v3/channels?part=id&mine=true', auth).then(r => r.json());
-      const id = me.items?.[0]?.id;
-      if (!id) throw new Error('Kein Kanal zu diesem Zugang');
-      const q = new URLSearchParams({ ids: 'channel==MINE', startDate: day(start), endDate: day(end),
-        metrics: 'estimatedMinutesWatched,views', dimensions: 'day', sort: 'day' });
-      const rep = await fetch('https://youtubeanalytics.googleapis.com/v2/reports?' + q, auth).then(r => r.json());
-      if (rep.error) throw new Error(rep.error.message);
-      watch.ch[id] = (rep.rows || []).map(([d, min, v]) => [d, min, v]);
-      console.log(name, '→', id, (rep.rows || []).length, 'Tage');
-    } catch (e) {
-      watch.errors[name] = String(e.message || e);
+    let lastErr;
+    // Google meldet ab und zu kurz "Internal error": bis zu 3 Versuche
+    for (let attempt = 0; attempt < 3; attempt++) {
+      try {
+        const [id, rows] = await fetchOne(rt);
+        watch.ch[id] = rows; watch.tokenCh[name] = id; lastErr = null;
+        console.log(name, '→', id, rows.length, 'Tage');
+        break;
+      } catch (e) {
+        lastErr = e;
+        if (e.auth) break;
+        await new Promise(r => setTimeout(r, 5000));
+      }
+    }
+    if (lastErr) {
+      watch.errors[name] = String(lastErr.message || lastErr);
+      watch.fails[name] = (old.fails?.[name] || 0) + 1;
+      // Bis es wieder klappt, die letzten guten Zahlen dieses Kanals behalten
+      const id = watch.tokenCh[name];
+      if (id && old.ch?.[id]) watch.ch[id] = old.ch[id];
       console.warn(name, 'Fehler:', watch.errors[name]);
     }
   }
@@ -133,7 +152,7 @@ if (NTFY) {
     const key = 'subs-' + id;
     if (sent[key] == null) sent[key] = reached; // beim ersten Mal nur merken, nichts schicken
     else if (reached > sent[key]) {
-      msgs.push({ title: `🎉 ${ch.title}: ${nf(reached)} Abos`, message: `${ch.title} hat jetzt ${nf(cur[1])} Abonnenten.`, tags: ['tada'] });
+      msgs.push({ title: `🎉 ${ch.title}: ${nf(reached)} Abos`, message: `${ch.title} hat jetzt ${nf(cur[1])} Abonnenten.` });
       sent[key] = reached;
     }
     // Ungewöhnlich viele Aufrufe heute: mehr als doppelt so viele wie an einem normalen Tag (Schnitt 28 Tage)
@@ -144,7 +163,7 @@ if (NTFY) {
       const avg = rows.slice(-28).reduce((s, r) => s + r[2], 0) / Math.min(28, rows.length);
       const todayViews = cur[2] - base.c[id][2];
       if (todayViews >= Math.max(50, 2 * avg)) {
-        msgs.push({ title: `🚀 ${ch.title} läuft heute stark`, message: `Heute schon ${nf(todayViews)} Aufrufe – sonst etwa ${nf(Math.round(avg))} am Tag.`, tags: ['rocket'] });
+        msgs.push({ title: `🚀 ${ch.title} läuft heute stark`, message: `Heute schon ${nf(todayViews)} Aufrufe – sonst etwa ${nf(Math.round(avg))} am Tag.` });
         sent[boomKey] = true;
       }
     }
@@ -174,13 +193,14 @@ if (NTFY) {
           if (title) lines.push(`🔥 Top-Video: ${title} (+${nf(top[1])})`);
         }
       }
-      msgs.push({ title: `📊 Dein Tag: ${nf(totV)} Aufrufe · ${sg(totS)} Abos`, message: lines.join("\n"), tags: ["bar_chart"] });
+      msgs.push({ title: `📊 Dein Tag: ${nf(totV)} Aufrufe · ${sg(totS)} Abos`, message: lines.join("\n") });
     }
   }
   // Probleme mit der Wiedergabezeit (z. B. Anmeldung abgelaufen): höchstens einmal am Tag melden
-  const errs = Object.entries(hist.watch?.errors || {});
+  const errs = Object.entries(hist.watch?.errors || {}).filter(([k, v]) => v.startsWith("Anmeldung abgelaufen") || (hist.watch.fails?.[k] || 0) >= 3)
+    .map(([k, v]) => [hist.channels?.[hist.watch.tokenCh?.[k]]?.title || k, v]);
   if (errs.length && !sent['err-' + today]) {
-    msgs.push({ title: '⚠️ YT-Dashboard: Wiedergabezeit fehlt', message: errs.map(([k, v]) => `${k}: ${v}`).join('\n'), tags: ['warning'] });
+    msgs.push({ title: '⚠️ YT-Dashboard: Wiedergabezeit fehlt', message: errs.map(([k, v]) => `${k}: ${v}`).join('\n') });
     sent['err-' + today] = true;
   }
   // Tagesbezogene Merker von früheren Tagen aufräumen
