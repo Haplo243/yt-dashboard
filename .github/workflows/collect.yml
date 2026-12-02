@@ -1,0 +1,41 @@
+name: Aufrufe sammeln
+
+on:
+  schedule:
+    - cron: '*/30 * * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: collect
+  cancel-in-progress: false
+
+jobs:
+  collect:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Bisherigen Verlauf holen
+        run: |
+          git fetch origin data || true
+          git show origin/data:history.json > history.json 2>/dev/null || echo '{"ids":{},"points":[]}' > history.json
+      - name: Zahlen abrufen
+        env:
+          YT_API_KEY: ${{ secrets.YT_API_KEY }}
+        run: node collect.mjs
+      - name: Im Zweig "data" speichern
+        run: |
+          git config user.name "github-actions"
+          git config user.email "github-actions@users.noreply.github.com"
+          cp history.json /tmp/history.json
+          git checkout --orphan data-tmp
+          git rm -rf --cached . > /dev/null
+          cp /tmp/history.json history.json
+          git add history.json
+          git commit -m "Verlauf aktualisiert" > /dev/null
+          git push -f origin data-tmp:data
