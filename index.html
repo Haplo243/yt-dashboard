@@ -179,12 +179,12 @@ async function load(){
       const todayBase = pts.filter(p => p.t < midnight.getTime()).pop() || pts.find(p => p.t >= midnight.getTime()) || end;
       return {
         order: idx, id, ch, hist: pts,
-        views48: end.views - from.views,
+        views48: Math.max(0, end.views - from.views), // YouTube zieht manchmal ungültige Aufrufe ab
         subs48: ch.subs - from.subs,
         watch: watchStats(server.watch?.ch?.[id]),
         full48: !!before,
         since48: from.t,
-        todayViews: end.views - todayBase.views
+        todayViews: Math.max(0, end.views - todayBase.views)
       };
     }).filter(Boolean);
     render();
