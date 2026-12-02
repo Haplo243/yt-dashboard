@@ -156,7 +156,9 @@ if (NTFY) {
   for (const m of msgs) {
     try {
       const r = await fetch('https://ntfy.sh/', { method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ topic: NTFY, click: 'https://haplo243.github.io/yt-dashboard/', ...m }) });
+        // Das App-Icon als Bild anhängen: das iPhone zeigt es als Vorschau in der Nachricht
+        body: JSON.stringify({ topic: NTFY, click: 'https://haplo243.github.io/yt-dashboard/',
+          attach: 'https://haplo243.github.io/yt-dashboard/icon-192.png', filename: 'icon.png', ...m }) });
       console.log('Nachricht:', m.title, r.status);
     } catch (e) { console.warn('Nachricht fehlgeschlagen:', e.message); }
   }
