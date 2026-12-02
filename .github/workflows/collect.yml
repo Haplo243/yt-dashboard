@@ -27,7 +27,7 @@ jobs:
       - name: Zahlen abrufen
         env:
           YT_API_KEY: ${{ secrets.YT_API_KEY }}
-          GOOGLE_CLIENT_ID: ${{ secrets.GOOGLE_CLIENT_ID }}
+          GOOGLE_CLIENT_ID: 216075244287-7o1q17tve29hvqcjlvnu4hehu9hfqmv5.apps.googleusercontent.com
           GOOGLE_CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
           YT_RT_1: ${{ secrets.YT_RT_1 }}
           YT_RT_2: ${{ secrets.YT_RT_2 }}
