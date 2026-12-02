@@ -2,7 +2,8 @@ name: Aufrufe sammeln
 
 on:
   schedule:
-    - cron: '*/30 * * * *'
+    # Nicht zur vollen/halben Stunde: da ist GitHub überlastet und lässt Läufe ausfallen
+    - cron: '7,37 * * * *'
   workflow_dispatch:
 
 permissions:
