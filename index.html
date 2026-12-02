@@ -54,6 +54,8 @@
   .top{display:flex;align-items:center;gap:12px;padding:16px 18px 0}
   .top img{width:42px;height:42px;border-radius:50%;box-shadow:0 0 0 2px var(--c);display:block}
   .top .n{font-weight:650;font-size:16px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .top .nm{display:flex;align-items:center;gap:8px}
+  .subs{flex-shrink:0;font-size:12px;font-weight:650;padding:2px 8px;border-radius:999px;background:color-mix(in srgb,var(--c) 18%,transparent);color:var(--text)}
   .top .h{color:var(--muted);font-size:12px}
   .pill{margin-left:auto;font-size:12px;font-weight:600;padding:6px 11px;border-radius:999px;background:var(--soft);color:var(--muted);white-space:nowrap}
   .pill:hover{color:var(--text)}
@@ -344,13 +346,13 @@ function render(){
     return `<article class="ch" style="--c:${color}">
       <div class="top">
         <a href="https://www.youtube.com/channel/${d.id}" target="_blank" rel="noopener"><img src="${esc(sn.thumbnails?.default?.url||'')}" alt=""></a>
-        <div><div class="n">${esc(sn.title)}</div><div class="h">${esc(sn.customUrl || '')}</div></div>
+        <div><div class="nm"><span class="n">${esc(sn.title)}</span><span class="subs num">${nf.format(d.cur.subs)} Abos</span></div><div class="h">${esc(sn.customUrl || '')}</div></div>
         <a class="pill" href="https://studio.youtube.com/channel/${d.id}/analytics/tab-overview/period-default" target="_blank" rel="noopener">Studio ↗</a>
       </div>
       <div class="big"><span class="v num">${nf.format(d.views48)}</span><span class="l">Aufrufe · ${label48(d.full48, d.since48)}</span></div>
       <div class="spark">${spark(d.hist, color, d.order)}</div>
       <div class="mini">
-        <div><div class="v num">${nf.format(d.cur.subs)}${d.subs48 ? `<small>${signed(d.subs48)}</small>` : ""}</div><div class="l">Abonnenten</div></div>
+        <div><div class="v num">${signed(d.subs48)}</div><div class="l">Neue Abos</div></div>
         <div><div class="v num">${d.watch ? hf.format(d.watch.h7) + ' Std' : '–'}</div><div class="l">in 7 Tagen</div></div>
         <div><div class="v num">${signed(d.todayViews)}</div><div class="l">Aufrufe heute</div></div>
       </div>
