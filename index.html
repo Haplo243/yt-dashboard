@@ -136,7 +136,7 @@
 
 <script>
 // Standard-Kanäle (werden genutzt, solange in den Einstellungen nichts anderes steht)
-const DEFAULT_CHANNELS = ['@irrtumsalarm', '@Spherefall'];
+const DEFAULT_CHANNELS = ['@irrtumsalarm', '@Spherefall', '@Astro_Rudi', '@NeonPalme'];
 const API = 'https://www.googleapis.com/youtube/v3/';
 const LS = {
   key: 'ytdash.apiKey', ch: 'ytdash.channels', ids: 'ytdash.resolved',
@@ -346,6 +346,18 @@ $('sort').value = store.get(LS.sort, 'order');
 $('sort').onchange = () => { store.set(LS.sort, $('sort').value); render(); };
 $('refresh').onclick = load;
 document.addEventListener('visibilitychange', () => { if (!document.hidden) load(); });
+
+// Neue Standard-Kanäle einmalig zur gespeicherten Liste hinzufügen (entfernte bleiben entfernt)
+{
+  const saved = store.get(LS.ch, null);
+  if (saved){
+    const seen = store.get('ytdash.defaultsSeen', ['@irrtumsalarm', '@Spherefall']);
+    const have = saved.map(s => s.toLowerCase());
+    const add = DEFAULT_CHANNELS.filter(c => !seen.includes(c) && !have.includes(c.toLowerCase()));
+    if (add.length) store.set(LS.ch, [...saved, ...add]);
+  }
+  store.set('ytdash.defaultsSeen', DEFAULT_CHANNELS);
+}
 
 schedule();
 load();
