@@ -36,6 +36,7 @@ jobs:
           YT_RT_4: ${{ secrets.YT_RT_4 }}
           YT_RT_5: ${{ secrets.YT_RT_5 }}
           YT_RT_6: ${{ secrets.YT_RT_6 }}
+          NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
         run: node collect.mjs
       - name: Im Zweig "data" speichern
         run: |
