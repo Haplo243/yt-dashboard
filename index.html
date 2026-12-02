@@ -25,6 +25,7 @@
   .totals{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px;margin-bottom:24px}
   .stat{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:16px}
   .stat .label{color:var(--muted);font-size:12px;text-transform:uppercase;letter-spacing:.05em}
+  .stat.hl{border-color:var(--accent);background:linear-gradient(180deg,rgba(255,59,59,.12),var(--card))}
   .stat .value{font-size:28px;font-weight:700;margin-top:4px;font-variant-numeric:tabular-nums}
   .delta{font-size:13px;font-weight:600;font-variant-numeric:tabular-nums}
   .delta.up{color:var(--up)} .delta.down{color:var(--down)} .delta.zero{color:var(--muted)}
@@ -106,6 +107,7 @@
       <option value="order">Meine Reihenfolge</option>
       <option value="subs">Abonnenten</option>
       <option value="views">Aufrufe gesamt</option>
+      <option value="v48">Aufrufe 48 Std</option>
       <option value="today">Aufrufe heute (Zuwachs)</option>
     </select>
   </div>
@@ -138,6 +140,7 @@
 // Standard-Kanäle (werden genutzt, solange in den Einstellungen nichts anderes steht)
 const DEFAULT_CHANNELS = ['@irrtumsalarm', '@Spherefall', '@Astro_Rudi', '@NeonPalme'];
 const API = 'https://www.googleapis.com/youtube/v3/';
+const HISTORY_URL = 'https://raw.githubusercontent.com/Haplo243/yt-dashboard/data/history.json';
 const LS = {
   key: 'ytdash.apiKey', ch: 'ytdash.channels', ids: 'ytdash.resolved',
   hist: 'ytdash.history', interval: 'ytdash.interval', sort: 'ytdash.sort'
@@ -211,6 +214,9 @@ async function load(){
     }
     const now = Date.now();
     const hist = store.get(LS.hist, {});
+    // Verlauf vom GitHub-Sammler (alle 30 Min), unabhängig davon, ob ein Gerät an war
+    const server = await fetch(HISTORY_URL + '?t=' + Math.floor(now / 300e3), {cache:'no-store'})
+      .then(r => r.ok ? r.json() : null).catch(() => null);
     lastData = ids.map((id, idx) => {
       const c = byId[id]; if (!c) return null;
       const s = c.statistics;
@@ -224,8 +230,17 @@ async function load(){
       const base = h.find(p => p.t >= midnight.getTime()) || cur;
       const prevDay = [...h].reverse().find(p => p.t < midnight.getTime());
       const todayBase = prevDay || base;
+      // 48 Stunden: Sammler-Punkte bevorzugen, sonst eigene Punkte dieses Geräts
+      const sp = (server?.points || []).filter(p => p.c?.[id]).map(p => ({t: p.t, views: p.c[id][0], subs: p.c[id][1]}));
+      const pts = [...(sp.length ? sp : h.filter(p => p.t < now)), cur].sort((a,b) => a.t - b.t);
+      const cut = now - 48*3600e3;
+      const before = pts.filter(p => p.t <= cut).pop();
+      const from = before || pts[0];
       return {
-        order: idx, id, c, cur, hist: h,
+        order: idx, id, c, cur, hist: pts,
+        views48: cur.views - from.views,
+        full48: !!before,
+        since48: from.t,
         todayViews: cur.views - todayBase.views,
         todaySubs: cur.subs - todayBase.subs,
         sinceLabel: prevDay ? 'seit Mitternacht' : 'seit ' + new Date(base.t).toLocaleTimeString('de-DE',{hour:'2-digit',minute:'2-digit'}),
@@ -256,6 +271,11 @@ function ago(iso){
   if (s < 86400*365) return Math.round(s/86400/30) + ' Mon';
   return Math.round(s/86400/365) + ' J';
 }
+function label48(full, since){
+  if (full) return '48 Std';
+  const d = new Date(since), today = new Date().toDateString() === d.toDateString();
+  return 'seit ' + (today ? '' : d.toLocaleDateString('de-DE', {weekday:'short'}) + ' ') + d.toLocaleTimeString('de-DE', {hour:'2-digit', minute:'2-digit'});
+}
 function spark(h){
   const pts = h.filter(p => Date.now() - p.t < 48*3600e3);
   if (pts.length < 2) return '<div class="status" style="font-size:12px;padding-top:10px">Verlauf erscheint nach ein paar Aktualisierungen…</div>';
@@ -267,9 +287,11 @@ function spark(h){
 }
 
 function render(){
-  const T = lastData.reduce((a,d) => (a.subs+=d.cur.subs, a.views+=d.cur.views, a.videos+=d.cur.videos, a.tv+=d.todayViews, a.ts+=d.todaySubs, a), {subs:0,views:0,videos:0,tv:0,ts:0});
+  const T = lastData.reduce((a,d) => (a.subs+=d.cur.subs, a.views+=d.cur.views, a.videos+=d.cur.videos, a.tv+=d.todayViews, a.ts+=d.todaySubs, a.v48+=d.views48, a), {subs:0,views:0,videos:0,tv:0,ts:0,v48:0});
+  const full = lastData.every(d => d.full48);
+  const oldest = Math.max(...lastData.map(d => d.since48));
   $('totals').innerHTML = `
-    <div class="stat"><div class="label">Kanäle</div><div class="value">${lastData.length}</div></div>
+    <div class="stat hl"><div class="label">Aufrufe ${label48(full, oldest)}</div><div class="value">${nf.format(T.v48)}</div></div>
     <div class="stat"><div class="label">Abonnenten gesamt</div><div class="value">${nf.format(T.subs)}</div>${delta(T.ts,'heute')}</div>
     <div class="stat"><div class="label">Aufrufe gesamt</div><div class="value">${nf.format(T.views)}</div>${delta(T.tv,'heute')}</div>
     <div class="stat"><div class="label">Videos gesamt</div><div class="value">${nf.format(T.videos)}</div></div>`;
@@ -278,6 +300,7 @@ function render(){
   const list = [...lastData].sort((a,b) =>
     sort === 'subs' ? b.cur.subs - a.cur.subs :
     sort === 'views' ? b.cur.views - a.cur.views :
+    sort === 'v48' ? b.views48 - a.views48 :
     sort === 'today' ? b.todayViews - a.todayViews : a.order - b.order);
 
   $('grid').innerHTML = list.map(d => {
@@ -294,7 +317,7 @@ function render(){
       <div class="ch-stats">
         <div><div class="n">${nf.format(d.cur.subs)}</div><div class="l">Abonnenten</div>${delta(d.todaySubs)}</div>
         <div><div class="n">${nf.format(d.cur.views)}</div><div class="l">Aufrufe</div>${delta(d.todayViews)}</div>
-        <div><div class="n">${nf.format(d.cur.videos)}</div><div class="l">Videos</div><span class="status" style="font-size:12px">${d.sinceLabel}</span></div>
+        <div><div class="n">${nf.format(d.views48)}</div><div class="l">Aufrufe ${label48(d.full48, d.since48)}</div><span class="status" style="font-size:12px">${nf.format(d.cur.videos)} Videos</span></div>
       </div>
       <div class="spark">${spark(d.hist)}</div>
       <div class="vids">${d.videos.map(v => {
