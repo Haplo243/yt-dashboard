@@ -241,24 +241,25 @@ async function load(){
       const last = h[h.length - 1];
       if (!last || last.views !== cur.views || last.subs !== cur.subs || now - last.t > 3600e3) h.push(cur);
       while (h.length && now - h[0].t > 14*864e5) h.shift();
-      const midnight = new Date(); midnight.setHours(0,0,0,0);
-      const base = h.find(p => p.t >= midnight.getTime()) || cur;
-      const prevDay = [...h].reverse().find(p => p.t < midnight.getTime());
-      const todayBase = prevDay || base;
-      // 48 Stunden: Sammler-Punkte bevorzugen, sonst eigene Punkte dieses Geräts
+      // Bevorzugt: Summe der Video-Aufrufe vom Sammler (YouTube aktualisiert sie laufend,
+      // die Kanal-Gesamtaufrufe dagegen nur selten). Sonst: Kanal-Gesamtaufrufe.
+      const vp = (server?.points || []).filter(p => p.c?.[id]?.length > 2).map(p => ({t: p.t, views: p.c[id][2], subs: p.c[id][1]}));
       const sp = (server?.points || []).filter(p => p.c?.[id]).map(p => ({t: p.t, views: p.c[id][0], subs: p.c[id][1]}));
-      const pts = [...(sp.length ? sp : h.filter(p => p.t < now)), cur].sort((a,b) => a.t - b.t);
+      const pts = (vp.length ? vp : [...(sp.length ? sp : h.filter(p => p.t < now)), cur]).sort((a,b) => a.t - b.t);
+      const end = pts[pts.length - 1];
       const cut = now - 48*3600e3;
       const before = pts.filter(p => p.t <= cut).pop();
       const from = before || pts[0];
+      const midnight = new Date(); midnight.setHours(0,0,0,0);
+      const todayBase = pts.filter(p => p.t < midnight.getTime()).pop() || pts.find(p => p.t >= midnight.getTime()) || end;
       return {
         order: idx, id, c, cur, hist: pts,
-        views48: cur.views - from.views,
+        views48: end.views - from.views,
         subs48: cur.subs - from.subs,
         watch: watchStats(server?.watch?.ch?.[id]),
         full48: !!before,
         since48: from.t,
-        todayViews: cur.views - todayBase.views,
+        todayViews: end.views - todayBase.views,
         videos: (uploads[idx].items||[]).map(i => vids[i.contentDetails.videoId]).filter(Boolean)
       };
     }).filter(Boolean);

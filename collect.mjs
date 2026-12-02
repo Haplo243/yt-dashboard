@@ -31,9 +31,28 @@ for (const h of handles) {
 }
 
 const ids = [...new Set(Object.values(hist.ids))];
-const j = await api('channels', { part: 'statistics', id: ids.join(','), maxResults: 50 });
+const j = await api('channels', { part: 'statistics,contentDetails', id: ids.join(','), maxResults: 50 });
 const point = { t: Date.now(), c: {} };
-for (const c of j.items || []) point.c[c.id] = [+c.statistics.viewCount || 0, +c.statistics.subscriberCount || 0];
+// Pro Kanal: [Gesamtaufrufe laut Kanal, Abos, Summe der Aufrufe aller Videos].
+// YouTube aktualisiert die Kanal-Gesamtaufrufe nur selten, die Video-Aufrufe dagegen laufend.
+for (const c of j.items || []) {
+  let sum = null;
+  try {
+    const vids = [];
+    let pageToken;
+    do {
+      const pl = await api('playlistItems', { part: 'contentDetails', playlistId: c.contentDetails.relatedPlaylists.uploads, maxResults: 50, ...(pageToken ? { pageToken } : {}) });
+      vids.push(...(pl.items || []).map(i => i.contentDetails.videoId));
+      pageToken = pl.nextPageToken;
+    } while (pageToken && vids.length < 2000);
+    sum = 0;
+    for (let i = 0; i < vids.length; i += 50) {
+      const v = await api('videos', { part: 'statistics', id: vids.slice(i, i + 50).join(','), maxResults: 50 });
+      for (const x of v.items || []) sum += +x.statistics.viewCount || 0;
+    }
+  } catch (e) { console.warn('Video-Aufrufe fehlgeschlagen:', c.id, e.message); }
+  point.c[c.id] = [+c.statistics.viewCount || 0, +c.statistics.subscriberCount || 0, ...(sum == null ? [] : [sum])];
+}
 
 hist.points.push(point);
 hist.points = hist.points.filter(p => point.t - p.t < KEEP_MS);
