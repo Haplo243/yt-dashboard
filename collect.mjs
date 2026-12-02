@@ -31,12 +31,14 @@ for (const h of handles) {
 }
 
 const ids = [...new Set(Object.values(hist.ids))];
-const j = await api('channels', { part: 'statistics,contentDetails', id: ids.join(','), maxResults: 50 });
+const j = await api('channels', { part: 'snippet,statistics,contentDetails', id: ids.join(','), maxResults: 50 });
 const point = { t: Date.now(), c: {} };
+// Alles, was die Seite anzeigt, steht in history.json: Die Seite braucht so keinen API-Schlüssel.
+const channels = {};
 // Pro Kanal: [Gesamtaufrufe laut Kanal, Abos, Summe der Aufrufe aller Videos].
 // YouTube aktualisiert die Kanal-Gesamtaufrufe nur selten, die Video-Aufrufe dagegen laufend.
 for (const c of j.items || []) {
-  let sum = null;
+  let sum = null, recent = [];
   try {
     const vids = [];
     let pageToken;
@@ -46,13 +48,28 @@ for (const c of j.items || []) {
       pageToken = pl.nextPageToken;
     } while (pageToken && vids.length < 2000);
     sum = 0;
+    const byId = {};
     for (let i = 0; i < vids.length; i += 50) {
-      const v = await api('videos', { part: 'statistics', id: vids.slice(i, i + 50).join(','), maxResults: 50 });
-      for (const x of v.items || []) sum += +x.statistics.viewCount || 0;
+      const part = i === 0 ? 'snippet,statistics,liveStreamingDetails' : 'statistics';
+      const v = await api('videos', { part, id: vids.slice(i, i + 50).join(','), maxResults: 50 });
+      for (const x of v.items || []) { sum += +x.statistics.viewCount || 0; byId[x.id] = x; }
     }
+    recent = vids.slice(0, 5).map(id => byId[id]).filter(v => v?.snippet).map(v => ({
+      id: v.id, title: v.snippet.title, thumb: v.snippet.thumbnails?.medium?.url || '',
+      at: v.snippet.publishedAt, views: +v.statistics.viewCount || 0,
+      live: v.snippet.liveBroadcastContent === 'live', watching: +v.liveStreamingDetails?.concurrentViewers || 0
+    }));
   } catch (e) { console.warn('Video-Aufrufe fehlgeschlagen:', c.id, e.message); }
   point.c[c.id] = [+c.statistics.viewCount || 0, +c.statistics.subscriberCount || 0, ...(sum == null ? [] : [sum])];
+  channels[c.id] = {
+    title: c.snippet.title, handle: c.snippet.customUrl || '', thumb: c.snippet.thumbnails?.default?.url || '',
+    subs: +c.statistics.subscriberCount || 0, views: +c.statistics.viewCount || 0, videos: +c.statistics.videoCount || 0,
+    recent
+  };
 }
+hist.updated = point.t;
+hist.order = handles.map(h => hist.ids[h]).filter(id => channels[id]);
+hist.channels = channels;
 
 hist.points.push(point);
 hist.points = hist.points.filter(p => point.t - p.t < KEEP_MS);

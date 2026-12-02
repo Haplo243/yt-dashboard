@@ -124,7 +124,6 @@
   </div>
   <div class="spacer"></div>
   <button class="icon" id="refresh" title="Jetzt aktualisieren" aria-label="Aktualisieren">↻</button>
-  <button class="icon" id="settingsBtn" title="Einstellungen" aria-label="Einstellungen">⚙︎</button>
 </header>
 
 <main>
@@ -134,80 +133,22 @@
   <section class="grid" id="grid"></section>
 </main>
 
-<dialog id="settings">
-  <form method="dialog" class="dlg" id="settingsForm">
-    <h2>Einstellungen</h2>
-    <label for="apiKey">YouTube API-Schlüssel</label>
-    <input id="apiKey" type="password" placeholder="AIza…" autocomplete="off">
-    <div class="hint">
-      Einmalig, kostenlos:
-      1. <a href="https://console.cloud.google.com/projectcreate" target="_blank" rel="noopener">Projekt anlegen</a> →
-      2. <a href="https://console.cloud.google.com/apis/library/youtube.googleapis.com" target="_blank" rel="noopener">„YouTube Data API v3" aktivieren</a> →
-      3. <a href="https://console.cloud.google.com/apis/credentials" target="_blank" rel="noopener">API-Schlüssel erstellen</a> und hier einfügen.
-      Der Schlüssel bleibt nur in diesem Browser.
-    </div>
-    <label for="channels">Kanäle (einer pro Zeile)</label>
-    <textarea id="channels" placeholder="@meinkanal&#10;@meinzweitkanal"></textarea>
-    <div class="hint">@Handle, Kanal-Link oder Kanal-ID (UC…).</div>
-    <div class="row">
-      <button value="cancel" formnovalidate>Abbrechen</button>
-      <button class="primary" id="saveBtn" value="save">Speichern</button>
-    </div>
-  </form>
-</dialog>
-
 <script>
-// Standard-Kanäle (werden genutzt, solange in den Einstellungen nichts anderes steht)
+// Kanäle, die der Sammler auf GitHub abfragt (collect.mjs liest diese Liste von hier)
 const DEFAULT_CHANNELS = ['@irrtumsalarm', '@Spherefall', '@Astro_Rudi', '@NeonPalme'];
-const API = 'https://www.googleapis.com/youtube/v3/';
+// Alle Zahlen kommen vom Sammler (alle 30 Min). Die Seite braucht keinen API-Schlüssel.
 const HISTORY_URL = 'https://raw.githubusercontent.com/Haplo243/yt-dashboard/data/history.json';
-const REFRESH_SEC = 300; // alle 5 Minuten neu laden, solange die Seite offen ist
+const REFRESH_SEC = 300; // alle 5 Minuten nachsehen, ob es neue Zahlen gibt
 const COLORS = ['#ff3d3d', '#7c5cff', '#16c2a3', '#ffa81f', '#3d9bff', '#ff5ca8'];
-const LS = { key: 'ytdash.apiKey', ch: 'ytdash.channels', ids: 'ytdash.resolved', hist: 'ytdash.history' };
 const $ = id => document.getElementById(id);
 const nf = new Intl.NumberFormat('de-DE');
 const cf = new Intl.NumberFormat('de-DE', {notation:'compact', maximumFractionDigits:1});
 const hf = new Intl.NumberFormat('de-DE', {maximumFractionDigits: 1});
 
+// Den früher im Browser gespeicherten API-Schlüssel entfernen, er wird nicht mehr gebraucht
+try { localStorage.removeItem('ytdash.apiKey'); } catch {}
+
 let lastData = [];
-
-// Fällt auf den Arbeitsspeicher zurück, wenn der Browser nichts speichern darf
-const mem = {};
-let storageOk = true;
-const store = {
-  get(k, d){ if (k in mem) return mem[k]; try{ const v = localStorage.getItem(k); return v == null ? d : JSON.parse(v);}catch{ return d; } },
-  set(k, v){ mem[k] = v; try{ localStorage.setItem(k, JSON.stringify(v)); }catch{ storageOk = false; } }
-};
-
-async function api(path, params){
-  const key = store.get(LS.key, '');
-  const r = await fetch(API + path + '?' + new URLSearchParams({...params, key}));
-  const j = await r.json();
-  if (!r.ok) throw new Error(j.error?.message || ('HTTP ' + r.status));
-  return j;
-}
-
-// "@name", URL oder UC-ID  ->  Kanal-ID (wird gemerkt)
-async function resolveChannels(lines){
-  const cache = store.get(LS.ids, {});
-  const ids = [];
-  for (const raw of lines){
-    if (cache[raw]) { ids.push(cache[raw]); continue; }
-    let s = raw.trim(), id = null;
-    const m = s.match(/(UC[\w-]{22})/);
-    if (m) id = m[1];
-    else {
-      const h = s.match(/@([\w.\-·]+)/);
-      const handle = h ? h[1] : s.replace(/^https?:\/\/(www\.)?youtube\.com\//, '').replace(/\/.*$/, '');
-      const j = await api('channels', {part:'id', forHandle: '@' + handle});
-      id = j.items?.[0]?.id;
-      if (!id) throw new Error('Kanal nicht gefunden: ' + raw);
-    }
-    cache[raw] = id; ids.push(id);
-  }
-  store.set(LS.ids, cache);
-  return ids;
-}
 
 function setStatus(text, err){
   $('status').textContent = text;
@@ -215,69 +156,47 @@ function setStatus(text, err){
 }
 
 async function load(){
-  const key = store.get(LS.key, '');
-  const lines = store.get(LS.ch, DEFAULT_CHANNELS);
-  if (!key || !lines.length){ renderEmpty(); return; }
   $('refresh').classList.add('spin');
-  $('error').innerHTML = '';
   try{
-    const ids = await resolveChannels(lines);
-    const ch = await api('channels', {part:'snippet,statistics,contentDetails', id: ids.join(','), maxResults: 50});
-    const byId = Object.fromEntries((ch.items||[]).map(c => [c.id, c]));
-    const uploads = await Promise.all(ids.map(id => {
-      const pl = byId[id]?.contentDetails?.relatedPlaylists?.uploads;
-      return pl ? api('playlistItems', {part:'contentDetails', playlistId: pl, maxResults: 5}).catch(() => ({items:[]})) : {items:[]};
-    }));
-    const vidIds = uploads.flatMap(u => (u.items||[]).map(i => i.contentDetails.videoId));
-    const vids = {};
-    for (let i = 0; i < vidIds.length; i += 50){
-      const v = await api('videos', {part:'snippet,statistics,liveStreamingDetails', id: vidIds.slice(i, i+50).join(',')});
-      for (const x of v.items||[]) vids[x.id] = x;
-    }
     const now = Date.now();
-    const hist = store.get(LS.hist, {});
-    // Verlauf vom GitHub-Sammler (alle 30 Min), unabhängig davon, ob ein Gerät an war
-    const server = await fetch(HISTORY_URL + '?t=' + Math.floor(now / 300e3), {cache:'no-store'})
-      .then(r => r.ok ? r.json() : null).catch(() => null);
-    lastData = ids.map((id, idx) => {
-      const c = byId[id]; if (!c) return null;
-      const s = c.statistics;
-      const cur = { t: now, subs: +s.subscriberCount || 0, views: +s.viewCount || 0, videos: +s.videoCount || 0 };
-      const h = (hist[id] ||= []);
-      const last = h[h.length - 1];
-      if (!last || last.views !== cur.views || last.subs !== cur.subs || now - last.t > 3600e3) h.push(cur);
-      while (h.length && now - h[0].t > 14*864e5) h.shift();
-      // Bevorzugt: Summe der Video-Aufrufe vom Sammler (YouTube aktualisiert sie laufend,
+    const r = await fetch(HISTORY_URL + '?t=' + Math.floor(now / 120e3), {cache:'no-store'});
+    if (!r.ok) throw new Error('Die Zahlen konnten nicht geladen werden (HTTP ' + r.status + ').');
+    const server = await r.json();
+    if (!server.channels){ $('error').innerHTML = '<div class="empty">Die Zahlen werden gerade vorbereitet – in ein paar Minuten noch einmal laden.</div>'; setStatus(''); return; }
+    $('error').innerHTML = '';
+    const order = server.order || Object.keys(server.channels);
+    lastData = order.map((id, idx) => {
+      const ch = server.channels[id]; if (!ch) return null;
+      // Bevorzugt: Summe der Video-Aufrufe (YouTube aktualisiert sie laufend,
       // die Kanal-Gesamtaufrufe dagegen nur selten). Sonst: Kanal-Gesamtaufrufe.
-      const vp = (server?.points || []).filter(p => p.c?.[id]?.length > 2).map(p => ({t: p.t, views: p.c[id][2], subs: p.c[id][1]}));
-      const sp = (server?.points || []).filter(p => p.c?.[id]).map(p => ({t: p.t, views: p.c[id][0], subs: p.c[id][1]}));
-      const pts = (vp.length ? vp : [...(sp.length ? sp : h.filter(p => p.t < now)), cur]).sort((a,b) => a.t - b.t);
-      const end = pts[pts.length - 1];
-      const cut = now - 48*3600e3;
-      const before = pts.filter(p => p.t <= cut).pop();
-      const from = before || pts[0];
+      const all = (server.points || []).filter(p => p.c?.[id]);
+      const vp = all.filter(p => p.c[id].length > 2).map(p => ({t: p.t, views: p.c[id][2], subs: p.c[id][1]}));
+      const pts = (vp.length ? vp : all.map(p => ({t: p.t, views: p.c[id][0], subs: p.c[id][1]}))).sort((a,b) => a.t - b.t);
+      const end = pts[pts.length - 1] || {t: now, views: 0, subs: ch.subs};
+      const before = pts.filter(p => p.t <= now - 48*3600e3).pop();
+      const from = before || pts[0] || end;
       const midnight = new Date(); midnight.setHours(0,0,0,0);
       const todayBase = pts.filter(p => p.t < midnight.getTime()).pop() || pts.find(p => p.t >= midnight.getTime()) || end;
       return {
-        order: idx, id, c, cur, hist: pts,
+        order: idx, id, ch, hist: pts,
         views48: end.views - from.views,
-        subs48: cur.subs - from.subs,
-        watch: watchStats(server?.watch?.ch?.[id]),
+        subs48: ch.subs - from.subs,
+        watch: watchStats(server.watch?.ch?.[id]),
         full48: !!before,
         since48: from.t,
-        todayViews: end.views - todayBase.views,
-        videos: (uploads[idx].items||[]).map(i => vids[i.contentDetails.videoId]).filter(Boolean)
+        todayViews: end.views - todayBase.views
       };
     }).filter(Boolean);
-    store.set(LS.hist, hist);
     render();
-    setStatus('Live · ' + new Date().toLocaleTimeString('de-DE', {hour:'2-digit', minute:'2-digit'}));
-    if (!storageOk) $('error').innerHTML = '<div class="err">Dieser Browser darf nichts speichern – der Schlüssel ist nach dem Schließen wieder weg. Öffne die Seite in Chrome oder Safari.</div>';
+    const upd = server.updated || now;
+    const old = now - upd > 90 * 60e3;
+    setStatus((old ? 'Veraltet · Stand ' : 'Stand ') + new Date(upd).toLocaleTimeString('de-DE', {hour:'2-digit', minute:'2-digit'}), old);
   }catch(e){
     $('error').innerHTML = '<div class="err">' + esc(e.message) + '</div>';
     setStatus('Fehler beim Laden', true);
+  }finally{
+    $('refresh').classList.remove('spin');
   }
-  $('refresh').classList.remove('spin');
 }
 
 function esc(s){ return String(s).replace(/[&<>"']/g, m => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m])); }
@@ -323,17 +242,14 @@ function spark(h, color, key){
     <path d="${line}" fill="none" stroke="${color}" stroke-width="2.2" stroke-linejoin="round" vector-effect="non-scaling-stroke"/></svg>`;
 }
 function vidRow(v){
-  const st = v.statistics||{}, views = +st.viewCount||0;
-  const live = v.snippet.liveBroadcastContent === 'live';
-  const watching = v.liveStreamingDetails?.concurrentViewers;
-  return `<a class="vid" href="https://studio.youtube.com/video/${v.id}/analytics/tab-overview/period-default" target="_blank" rel="noopener">
-    <img src="${esc(v.snippet.thumbnails?.medium?.url||'')}" alt="" loading="lazy">
-    <div><div class="t">${live?'<span class="live">LIVE</span>':''}${esc(v.snippet.title)}</div>
-    <div class="m num">${cf.format(views)} Aufrufe · vor ${ago(v.snippet.publishedAt)}${watching ? ' · ' + nf.format(watching) + ' schauen gerade' : ''}</div></div></a>`;
+  return `<a class="vid" href="https://studio.youtube.com/video/${esc(v.id)}/analytics/tab-overview/period-default" target="_blank" rel="noopener">
+    <img src="${esc(v.thumb)}" alt="" loading="lazy">
+    <div><div class="t">${v.live ? '<span class="live">LIVE</span>' : ''}${esc(v.title)}</div>
+    <div class="m num">${cf.format(v.views)} Aufrufe · vor ${ago(v.at)}${v.watching ? ' · ' + nf.format(v.watching) + ' schauen gerade' : ''}</div></div></a>`;
 }
 
 function render(){
-  const T = lastData.reduce((a,d) => (a.subs+=d.cur.subs, a.views+=d.cur.views, a.videos+=d.cur.videos, a.v48+=d.views48, a.s48+=d.subs48, a), {subs:0,views:0,videos:0,v48:0,s48:0});
+  const T = lastData.reduce((a,d) => (a.subs+=d.ch.subs, a.views+=d.ch.views, a.videos+=d.ch.videos, a.v48+=d.views48, a.s48+=d.subs48, a), {subs:0,views:0,videos:0,v48:0,s48:0});
   const full = lastData.every(d => d.full48);
   const oldest = Math.max(...lastData.map(d => d.since48));
   const W = lastData.filter(d => d.watch).reduce((a,d) => (a.n++, a.h7+=d.watch.h7, a.h28+=d.watch.h28, a.until = !a.until || d.watch.until < a.until ? d.watch.until : a.until, a), {n:0,h7:0,h28:0,until:''});
@@ -345,13 +261,13 @@ function render(){
   $('sub').innerHTML = `<span><b class="num">${nf.format(T.subs)}</b> Abonnenten</span><span><b class="num">${nf.format(T.views)}</b> Aufrufe gesamt</span><span><b class="num">${nf.format(T.videos)}</b> Videos</span>`;
 
   $('grid').innerHTML = lastData.map(d => {
-    const sn = d.c.snippet, color = COLORS[d.order % COLORS.length];
-    const [first, ...rest] = d.videos;
+    const ch = d.ch, color = COLORS[d.order % COLORS.length];
+    const [first, ...rest] = ch.recent || [];
     return `<article class="ch" style="--c:${color}">
       <div class="top">
-        <a href="https://www.youtube.com/channel/${d.id}" target="_blank" rel="noopener"><img src="${esc(sn.thumbnails?.default?.url||'')}" alt=""></a>
-        <div><div class="nm"><span class="n">${esc(sn.title)}</span><span class="subs num">${nf.format(d.cur.subs)} Abos</span></div><div class="h">${esc(sn.customUrl || '')}</div></div>
-        <a class="pill" href="https://studio.youtube.com/channel/${d.id}/analytics/tab-overview/period-default" target="_blank" rel="noopener">Studio ↗</a>
+        <a href="https://www.youtube.com/channel/${esc(d.id)}" target="_blank" rel="noopener"><img src="${esc(ch.thumb)}" alt=""></a>
+        <div><div class="nm"><span class="n">${esc(ch.title)}</span><span class="subs num">${nf.format(ch.subs)} Abos</span></div><div class="h">${esc(ch.handle)}</div></div>
+        <a class="pill" href="https://studio.youtube.com/channel/${esc(d.id)}/analytics/tab-overview/period-default" target="_blank" rel="noopener">Studio ↗</a>
       </div>
       <div class="big"><span class="v num">${nf.format(d.views48)}</span><span class="l">Aufrufe · ${label48(d.full48, d.since48)}</span></div>
       <div class="spark">${spark(d.hist, color, d.order)}</div>
@@ -366,40 +282,9 @@ function render(){
   }).join('');
 }
 
-function renderEmpty(){
-  $('totals').innerHTML = ''; $('sub').innerHTML = ''; $('grid').innerHTML = '';
-  $('error').innerHTML = `<div class="empty"><p>${store.get(LS.key, '') ? 'Noch keine Kanäle eingetragen.' : 'Fast fertig – nur noch den API-Schlüssel einfügen.'}</p><button class="primary" onclick="openSettings()">API-Schlüssel einfügen</button></div>`;
-  setStatus('');
-}
-
-function openSettings(){
-  $('apiKey').value = store.get(LS.key, '');
-  $('channels').value = store.get(LS.ch, DEFAULT_CHANNELS).join('\n');
-  $('settings').showModal();
-}
-$('settingsBtn').onclick = openSettings;
-$('settings').addEventListener('close', () => {
-  if ($('settings').returnValue !== 'save') return;
-  store.set(LS.key, $('apiKey').value.trim());
-  store.set(LS.ch, $('channels').value.split('\n').map(s => s.trim()).filter(Boolean));
-  load();
-});
 $('refresh').onclick = load;
 setInterval(() => { if (!document.hidden) load(); }, REFRESH_SEC * 1000);
 document.addEventListener('visibilitychange', () => { if (!document.hidden) load(); });
-
-// Neue Standard-Kanäle einmalig zur gespeicherten Liste hinzufügen (entfernte bleiben entfernt)
-{
-  const saved = store.get(LS.ch, null);
-  if (saved){
-    const seen = store.get('ytdash.defaultsSeen', ['@irrtumsalarm', '@Spherefall']);
-    const have = saved.map(s => s.toLowerCase());
-    const add = DEFAULT_CHANNELS.filter(c => !seen.includes(c) && !have.includes(c.toLowerCase()));
-    if (add.length) store.set(LS.ch, [...saved, ...add]);
-  }
-  store.set('ytdash.defaultsSeen', DEFAULT_CHANNELS);
-}
-
 load();
 </script>
 </body>
