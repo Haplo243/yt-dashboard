@@ -109,5 +109,59 @@ if (CID && CSEC && tokens.length && due) {
   hist.watch = watch;
 }
 
+// ---- Nachrichten aufs Handy (App "ntfy", Thema im Secret NTFY_TOPIC) ----
+const NTFY = (process.env.NTFY_TOPIC || '').trim();
+if (NTFY) {
+  const sent = (hist.notified ||= {});
+  const dayOf = t => new Date(t).toLocaleDateString('sv-SE', { timeZone: 'Europe/Vienna' }); // JJJJ-MM-TT
+  const today = dayOf(point.t);
+  const msgs = [];
+  const MILESTONES = [10, 25, 50, 75, 100, 150, 200, 250, 300, 400, 500, 750, 1000, 1500, 2000, 2500, 3000, 4000, 5000, 7500, 10000, 15000, 20000, 25000, 50000, 100000];
+  if (!sent.welcome) {
+    msgs.push({ title: '✅ Benachrichtigungen sind eingerichtet', message: 'Du bekommst hier Bescheid bei Abo-Meilensteinen und wenn ein Kanal heute ungewöhnlich viele Aufrufe hat.' });
+    sent.welcome = true;
+  }
+  for (const id of hist.order || []) {
+    const ch = hist.channels?.[id], cur = point.c[id];
+    if (!ch || !cur) continue;
+    // Abo-Meilensteine: jeden nur einmal melden (auch wenn die Zahl kurz wieder fällt)
+    const reached = MILESTONES.filter(m => cur[1] >= m).pop() || 0;
+    const key = 'subs-' + id;
+    if (sent[key] == null) sent[key] = reached; // beim ersten Mal nur merken, nichts schicken
+    else if (reached > sent[key]) {
+      msgs.push({ title: `🎉 ${ch.title}: ${nf(reached)} Abos`, message: `${ch.title} hat jetzt ${nf(cur[1])} Abonnenten.`, tags: ['tada'] });
+      sent[key] = reached;
+    }
+    // Ungewöhnlich viele Aufrufe heute: mehr als doppelt so viele wie an einem normalen Tag (Schnitt 28 Tage)
+    const base = [...hist.points].reverse().find(p => dayOf(p.t) !== today && p.c?.[id]?.length > 2);
+    const rows = hist.watch?.ch?.[id] || [];
+    const boomKey = 'boom-' + id + '-' + today;
+    if (base && cur.length > 2 && rows.length >= 7 && !sent[boomKey]) {
+      const avg = rows.slice(-28).reduce((s, r) => s + r[2], 0) / Math.min(28, rows.length);
+      const todayViews = cur[2] - base.c[id][2];
+      if (todayViews >= Math.max(50, 2 * avg)) {
+        msgs.push({ title: `🚀 ${ch.title} läuft heute stark`, message: `Heute schon ${nf(todayViews)} Aufrufe – sonst etwa ${nf(Math.round(avg))} am Tag.`, tags: ['rocket'] });
+        sent[boomKey] = true;
+      }
+    }
+  }
+  // Probleme mit der Wiedergabezeit (z. B. Anmeldung abgelaufen): höchstens einmal am Tag melden
+  const errs = Object.entries(hist.watch?.errors || {});
+  if (errs.length && !sent['err-' + today]) {
+    msgs.push({ title: '⚠️ YT-Dashboard: Wiedergabezeit fehlt', message: errs.map(([k, v]) => `${k}: ${v}`).join('\n'), tags: ['warning'] });
+    sent['err-' + today] = true;
+  }
+  // Tagesbezogene Merker von früheren Tagen aufräumen
+  for (const k of Object.keys(sent)) if (/\d{4}-\d{2}-\d{2}$/.test(k) && !k.endsWith(today)) delete sent[k];
+  for (const m of msgs) {
+    try {
+      const r = await fetch('https://ntfy.sh/', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ topic: NTFY, click: 'https://haplo243.github.io/yt-dashboard/', ...m }) });
+      console.log('Nachricht:', m.title, r.status);
+    } catch (e) { console.warn('Nachricht fehlgeschlagen:', e.message); }
+  }
+}
+function nf(n) { return new Intl.NumberFormat('de-DE').format(n); }
+
 fs.writeFileSync('history.json', JSON.stringify(hist));
 console.log('Gespeichert:', Object.keys(point.c).length, 'Kanäle,', hist.points.length, 'Messpunkte');
