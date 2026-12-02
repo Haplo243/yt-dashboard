@@ -1,0 +1,350 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Meine YouTube-Kanäle – Live</title>
+<style>
+  :root{
+    --bg:#0f1115; --card:#181b22; --card2:#1f232c; --line:#2a2f3a;
+    --text:#e8eaf0; --muted:#8b93a7; --accent:#ff3b3b; --up:#3ddc84; --down:#ff6b6b;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;background:var(--bg);color:var(--text)}
+  header{display:flex;align-items:center;gap:16px;padding:16px 24px;border-bottom:1px solid var(--line);position:sticky;top:0;background:rgba(15,17,21,.92);backdrop-filter:blur(8px);z-index:5}
+  header h1{font-size:18px;margin:0;display:flex;align-items:center;gap:8px}
+  .dot{width:10px;height:10px;border-radius:50%;background:var(--accent);box-shadow:0 0 0 0 rgba(255,59,59,.6);animation:pulse 2s infinite}
+  @keyframes pulse{70%{box-shadow:0 0 0 10px rgba(255,59,59,0)}100%{box-shadow:0 0 0 0 rgba(255,59,59,0)}}
+  .spacer{flex:1}
+  .status{color:var(--muted);font-size:13px}
+  button,select,input{font:inherit;color:var(--text);background:var(--card2);border:1px solid var(--line);border-radius:8px;padding:7px 12px}
+  button{cursor:pointer}
+  button:hover{border-color:#444b5a}
+  button.primary{background:var(--accent);border-color:var(--accent);color:#fff;font-weight:600}
+  main{padding:24px;max-width:1500px;margin:0 auto}
+  .totals{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px;margin-bottom:24px}
+  .stat{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:16px}
+  .stat .label{color:var(--muted);font-size:12px;text-transform:uppercase;letter-spacing:.05em}
+  .stat .value{font-size:28px;font-weight:700;margin-top:4px;font-variant-numeric:tabular-nums}
+  .delta{font-size:13px;font-weight:600;font-variant-numeric:tabular-nums}
+  .delta.up{color:var(--up)} .delta.down{color:var(--down)} .delta.zero{color:var(--muted)}
+  .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(420px,100%),1fr));gap:16px}
+  .ch{background:var(--card);border:1px solid var(--line);border-radius:14px;overflow:hidden}
+  .ch-head{display:flex;gap:12px;align-items:center;padding:14px 16px;border-bottom:1px solid var(--line)}
+  .ch-head img{width:48px;height:48px;border-radius:50%}
+  .ch-head .name{font-weight:700;font-size:16px}
+  .ch-head a{color:inherit;text-decoration:none}
+  .ch-head .handle{color:var(--muted);font-size:13px}
+  .ch-head .links{margin-left:auto;display:flex;gap:6px}
+  .ch-head .links a{font-size:12px;padding:5px 9px;border:1px solid var(--line);border-radius:7px;color:var(--muted)}
+  .ch-head .links a:hover{color:var(--text)}
+  .ch-stats{display:grid;grid-template-columns:repeat(3,1fr);border-bottom:1px solid var(--line)}
+  .ch-stats>div{padding:12px 16px}
+  .ch-stats>div+div{border-left:1px solid var(--line)}
+  .ch-stats .n{font-size:20px;font-weight:700;font-variant-numeric:tabular-nums}
+  .ch-stats .l{color:var(--muted);font-size:12px}
+  .spark{padding:8px 16px 0;height:46px}
+  .spark svg{width:100%;height:38px}
+  .vids{padding:8px 8px 12px}
+  .vid{display:flex;gap:10px;align-items:center;padding:6px 8px;border-radius:8px;text-decoration:none;color:inherit}
+  .vid:hover{background:var(--card2)}
+  .vid img{width:96px;height:54px;object-fit:cover;border-radius:6px;flex-shrink:0}
+  .vid .t{font-size:13px;line-height:1.3;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+  .vid .m{color:var(--muted);font-size:12px;margin-top:3px;font-variant-numeric:tabular-nums}
+  .vid .m b{color:var(--text);font-weight:600}
+  .live-badge{background:var(--accent);color:#fff;font-size:10px;font-weight:700;padding:1px 5px;border-radius:4px;margin-right:4px}
+  .empty{text-align:center;color:var(--muted);padding:80px 20px}
+  .err{background:#3a1d1d;border:1px solid #6b2a2a;color:#ffb4b4;padding:12px 16px;border-radius:10px;margin-bottom:16px;white-space:pre-wrap}
+  dialog{background:var(--card);color:var(--text);border:1px solid var(--line);border-radius:14px;padding:0;width:min(640px,94vw)}
+  dialog::backdrop{background:rgba(0,0,0,.6)}
+  .dlg{padding:20px 22px}
+  .dlg h2{margin:0 0 14px;font-size:18px}
+  .dlg label{display:block;font-size:13px;color:var(--muted);margin:14px 0 6px}
+  .dlg input,.dlg textarea{width:100%}
+  .dlg textarea{font:inherit;color:var(--text);background:var(--card2);border:1px solid var(--line);border-radius:8px;padding:8px 12px;min-height:130px;resize:vertical}
+  .dlg .hint{font-size:12px;color:var(--muted);margin-top:6px;line-height:1.5}
+  .dlg .hint a{color:#8ab4ff}
+  .dlg .row{display:flex;gap:8px;justify-content:flex-end;margin-top:18px}
+  *{min-width:0}
+  @media(max-width:600px){
+    header{flex-wrap:wrap;padding:12px 14px;gap:8px}
+    header h1{width:100%;font-size:17px}
+    header .spacer{display:none}
+    .status{order:5;width:100%}
+    main{padding:14px}
+    .totals{grid-template-columns:1fr 1fr;gap:8px}
+    .stat{padding:12px}
+    .stat .value{font-size:20px}
+    .ch-stats>div{padding:10px}
+    .ch-stats .n{font-size:16px}
+    .ch-head .links a{padding:8px 10px}
+    .vid img{width:80px;height:45px}
+  }
+  .sort{display:flex;gap:8px;align-items:center;margin-bottom:14px;color:var(--muted);font-size:13px}
+</style>
+</head>
+<body>
+<header>
+  <h1><span class="dot"></span> Meine Kanäle – Live</h1>
+  <div class="spacer"></div>
+  <span class="status" id="status">–</span>
+  <select id="interval" title="Automatisch aktualisieren">
+    <option value="60">alle 1 Min</option>
+    <option value="300" selected>alle 5 Min</option>
+    <option value="900">alle 15 Min</option>
+    <option value="0">nur manuell</option>
+  </select>
+  <button id="refresh">↻ Jetzt</button>
+  <button id="settingsBtn">⚙ Kanäle</button>
+</header>
+
+<main>
+  <div id="error"></div>
+  <section class="totals" id="totals"></section>
+  <div class="sort" id="sortBar">Sortieren:
+    <select id="sort">
+      <option value="order">Meine Reihenfolge</option>
+      <option value="subs">Abonnenten</option>
+      <option value="views">Aufrufe gesamt</option>
+      <option value="today">Aufrufe heute (Zuwachs)</option>
+    </select>
+  </div>
+  <section class="grid" id="grid"></section>
+</main>
+
+<dialog id="settings">
+  <form method="dialog" class="dlg" id="settingsForm">
+    <h2>Einstellungen</h2>
+    <label for="apiKey">YouTube Data API-Schlüssel</label>
+    <input id="apiKey" type="password" placeholder="AIza…" autocomplete="off">
+    <div class="hint">
+      Einmalig, kostenlos (ca. 3 Minuten):
+      1. <a href="https://console.cloud.google.com/projectcreate" target="_blank" rel="noopener">Projekt in der Google Cloud Console anlegen</a> →
+      2. <a href="https://console.cloud.google.com/apis/library/youtube.googleapis.com" target="_blank" rel="noopener">„YouTube Data API v3" aktivieren</a> →
+      3. <a href="https://console.cloud.google.com/apis/credentials" target="_blank" rel="noopener">Anmeldedaten → API-Schlüssel erstellen</a> und hier einfügen.<br>
+      Der Schlüssel bleibt nur in diesem Browser gespeichert.
+    </div>
+    <label for="channels">Deine Kanäle (einer pro Zeile)</label>
+    <textarea id="channels" placeholder="@meinkanal&#10;@meinzweitkanal&#10;https://www.youtube.com/channel/UCxxxxxxxx"></textarea>
+    <div class="hint">Erlaubt: @Handle, Kanal-Link oder Kanal-ID (UC…).</div>
+    <div class="row">
+      <button value="cancel" formnovalidate>Abbrechen</button>
+      <button class="primary" id="saveBtn" value="save">Speichern</button>
+    </div>
+  </form>
+</dialog>
+
+<script>
+// Standard-Kanäle (werden genutzt, solange in den Einstellungen nichts anderes steht)
+const DEFAULT_CHANNELS = ['@irrtumsalarm', '@Spherefall'];
+const API = 'https://www.googleapis.com/youtube/v3/';
+const LS = {
+  key: 'ytdash.apiKey', ch: 'ytdash.channels', ids: 'ytdash.resolved',
+  hist: 'ytdash.history', interval: 'ytdash.interval', sort: 'ytdash.sort'
+};
+const $ = id => document.getElementById(id);
+const nf = new Intl.NumberFormat('de-DE');
+const cf = new Intl.NumberFormat('de-DE', {notation:'compact', maximumFractionDigits:1});
+
+let timer = null, lastData = [];
+
+const store = {
+  get(k, d){ try{ const v = localStorage.getItem(k); return v == null ? d : JSON.parse(v);}catch{ return d; } },
+  set(k, v){ localStorage.setItem(k, JSON.stringify(v)); }
+};
+
+async function api(path, params){
+  const key = store.get(LS.key, '');
+  const qs = new URLSearchParams({...params, key});
+  const r = await fetch(API + path + '?' + qs);
+  const j = await r.json();
+  if (!r.ok) throw new Error(j.error?.message || ('HTTP ' + r.status));
+  return j;
+}
+
+// "@name", URL or UC-id  ->  channel id (cached)
+async function resolveChannels(lines){
+  const cache = store.get(LS.ids, {});
+  const ids = [];
+  for (const raw of lines){
+    if (cache[raw]) { ids.push(cache[raw]); continue; }
+    let s = raw.trim(), id = null;
+    const m = s.match(/(UC[\w-]{22})/);
+    if (m) id = m[1];
+    else {
+      const h = s.match(/@([\w.\-·]+)/);
+      const handle = h ? h[1] : s.replace(/^https?:\/\/(www\.)?youtube\.com\//, '').replace(/\/.*$/, '');
+      const j = await api('channels', {part:'id', forHandle: '@' + handle});
+      id = j.items?.[0]?.id;
+      if (!id) throw new Error('Kanal nicht gefunden: ' + raw);
+    }
+    cache[raw] = id; ids.push(id);
+  }
+  store.set(LS.ids, cache);
+  return ids;
+}
+
+async function load(){
+  const key = store.get(LS.key, '');
+  const lines = store.get(LS.ch, DEFAULT_CHANNELS);
+  if (!key || !lines.length){ renderEmpty(); return; }
+  $('status').textContent = 'Lade…';
+  $('error').innerHTML = '';
+  try{
+    const ids = await resolveChannels(lines);
+    // 1 call for all channels
+    const ch = await api('channels', {part:'snippet,statistics,contentDetails', id: ids.join(','), maxResults: 50});
+    const byId = Object.fromEntries((ch.items||[]).map(c => [c.id, c]));
+    // latest uploads per channel
+    const uploads = await Promise.all(ids.map(id => {
+      const pl = byId[id]?.contentDetails?.relatedPlaylists?.uploads;
+      return pl ? api('playlistItems', {part:'contentDetails', playlistId: pl, maxResults: 5}).catch(() => ({items:[]})) : {items:[]};
+    }));
+    const vidIds = uploads.flatMap(u => (u.items||[]).map(i => i.contentDetails.videoId));
+    const vids = {};
+    for (let i = 0; i < vidIds.length; i += 50){
+      const v = await api('videos', {part:'snippet,statistics,liveStreamingDetails', id: vidIds.slice(i, i+50).join(',')});
+      for (const x of v.items||[]) vids[x.id] = x;
+    }
+    const now = Date.now();
+    const hist = store.get(LS.hist, {});
+    lastData = ids.map((id, idx) => {
+      const c = byId[id]; if (!c) return null;
+      const s = c.statistics;
+      const cur = { t: now, subs: +s.subscriberCount || 0, views: +s.viewCount || 0, videos: +s.videoCount || 0 };
+      const h = (hist[id] ||= []);
+      const last = h[h.length - 1];
+      if (!last || last.views !== cur.views || last.subs !== cur.subs || now - last.t > 3600e3) h.push(cur);
+      // keep 14 days
+      while (h.length && now - h[0].t > 14*864e5) h.shift();
+      const midnight = new Date(); midnight.setHours(0,0,0,0);
+      const base = h.find(p => p.t >= midnight.getTime()) || cur;
+      const prevDay = [...h].reverse().find(p => p.t < midnight.getTime());
+      const todayBase = prevDay || base;
+      return {
+        order: idx, id, c, cur, hist: h,
+        todayViews: cur.views - todayBase.views,
+        todaySubs: cur.subs - todayBase.subs,
+        sinceLabel: prevDay ? 'seit Mitternacht' : 'seit ' + new Date(base.t).toLocaleTimeString('de-DE',{hour:'2-digit',minute:'2-digit'}),
+        videos: (uploads[idx].items||[]).map(i => vids[i.contentDetails.videoId]).filter(Boolean)
+      };
+    }).filter(Boolean);
+    store.set(LS.hist, hist);
+    render();
+    $('status').textContent = 'Stand ' + new Date().toLocaleTimeString('de-DE');
+    $("sortBar").style.display = "";
+  }catch(e){
+    $('error').innerHTML = '<div class="err">⚠ ' + esc(e.message) + '</div>';
+    $('status').textContent = 'Fehler';
+  }
+}
+
+function esc(s){ return String(s).replace(/[&<>"']/g, m => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m])); }
+function delta(n, label){
+  const cls = n > 0 ? 'up' : n < 0 ? 'down' : 'zero';
+  return `<span class="delta ${cls}">${n > 0 ? '+' : ''}${nf.format(n)}</span>${label ? ' <span class="status">' + label + '</span>' : ''}`;
+}
+function ago(iso){
+  const s = (Date.now() - new Date(iso)) / 1000;
+  if (s < 3600) return Math.max(1, Math.round(s/60)) + ' Min';
+  if (s < 86400) return Math.round(s/3600) + ' Std';
+  if (s < 86400*30) return Math.round(s/86400) + ' Tg';
+  if (s < 86400*365) return Math.round(s/86400/30) + ' Mon';
+  return Math.round(s/86400/365) + ' J';
+}
+function spark(h){
+  const pts = h.filter(p => Date.now() - p.t < 48*3600e3);
+  if (pts.length < 2) return '<div class="status" style="font-size:12px;padding-top:10px">Verlauf erscheint nach ein paar Aktualisierungen…</div>';
+  const xs = pts.map(p => p.t), ys = pts.map(p => p.views);
+  const x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys);
+  const W = 400, H = 38;
+  const d = pts.map((p,i) => (i?'L':'M') + ((p.t-x0)/((x1-x0)||1)*W).toFixed(1) + ',' + (H-2-(p.views-y0)/((y1-y0)||1)*(H-4)).toFixed(1)).join(' ');
+  return `<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none"><path d="${d}" fill="none" stroke="#ff3b3b" stroke-width="2" vector-effect="non-scaling-stroke"/></svg>`;
+}
+
+function render(){
+  const T = lastData.reduce((a,d) => (a.subs+=d.cur.subs, a.views+=d.cur.views, a.videos+=d.cur.videos, a.tv+=d.todayViews, a.ts+=d.todaySubs, a), {subs:0,views:0,videos:0,tv:0,ts:0});
+  $('totals').innerHTML = `
+    <div class="stat"><div class="label">Kanäle</div><div class="value">${lastData.length}</div></div>
+    <div class="stat"><div class="label">Abonnenten gesamt</div><div class="value">${nf.format(T.subs)}</div>${delta(T.ts,'heute')}</div>
+    <div class="stat"><div class="label">Aufrufe gesamt</div><div class="value">${nf.format(T.views)}</div>${delta(T.tv,'heute')}</div>
+    <div class="stat"><div class="label">Videos gesamt</div><div class="value">${nf.format(T.videos)}</div></div>`;
+
+  const sort = $('sort').value;
+  const list = [...lastData].sort((a,b) =>
+    sort === 'subs' ? b.cur.subs - a.cur.subs :
+    sort === 'views' ? b.cur.views - a.cur.views :
+    sort === 'today' ? b.todayViews - a.todayViews : a.order - b.order);
+
+  $('grid').innerHTML = list.map(d => {
+    const sn = d.c.snippet, handle = sn.customUrl || '';
+    return `<article class="ch">
+      <div class="ch-head">
+        <a href="https://www.youtube.com/channel/${d.id}" target="_blank" rel="noopener"><img src="${esc(sn.thumbnails?.default?.url||'')}" alt=""></a>
+        <div><div class="name">${esc(sn.title)}</div><div class="handle">${esc(handle)}</div></div>
+        <div class="links">
+          <a href="https://studio.youtube.com/channel/${d.id}/analytics/tab-overview/period-default" target="_blank" rel="noopener">Studio</a>
+          <a href="https://www.youtube.com/channel/${d.id}/videos" target="_blank" rel="noopener">Kanal</a>
+        </div>
+      </div>
+      <div class="ch-stats">
+        <div><div class="n">${nf.format(d.cur.subs)}</div><div class="l">Abonnenten</div>${delta(d.todaySubs)}</div>
+        <div><div class="n">${nf.format(d.cur.views)}</div><div class="l">Aufrufe</div>${delta(d.todayViews)}</div>
+        <div><div class="n">${nf.format(d.cur.videos)}</div><div class="l">Videos</div><span class="status" style="font-size:12px">${d.sinceLabel}</span></div>
+      </div>
+      <div class="spark">${spark(d.hist)}</div>
+      <div class="vids">${d.videos.map(v => {
+        const st = v.statistics||{}, views = +st.viewCount||0;
+        const hrs = Math.max(1, (Date.now() - new Date(v.snippet.publishedAt))/3600e3);
+        const live = v.snippet.liveBroadcastContent === 'live';
+        const watching = v.liveStreamingDetails?.concurrentViewers;
+        return `<a class="vid" href="https://studio.youtube.com/video/${v.id}/analytics/tab-overview/period-default" target="_blank" rel="noopener">
+          <img src="${esc(v.snippet.thumbnails?.medium?.url||'')}" alt="">
+          <div><div class="t">${live?'<span class="live-badge">LIVE</span>':''}${esc(v.snippet.title)}</div>
+          <div class="m"><b>${cf.format(views)}</b> Aufrufe · ${cf.format(+st.likeCount||0)} 👍 · ${cf.format(+st.commentCount||0)} 💬 · vor ${ago(v.snippet.publishedAt)}${
+            watching ? ' · <b>' + nf.format(watching) + '</b> schauen gerade' : hrs < 24*14 ? ' · ' + cf.format(Math.round(views/hrs)) + '/Std' : ''}</div></div>
+        </a>`;
+      }).join('')}</div>
+    </article>`;
+  }).join('');
+}
+
+function renderEmpty(){
+  $('totals').innerHTML = '';
+  $('grid').innerHTML = '';
+  $('error').innerHTML = `<div class="empty"><p>${store.get(LS.key, "") ? "Noch keine Kanäle eingetragen." : "Fast fertig – nur noch den API-Schlüssel einfügen."}</p><button class="primary" onclick="openSettings()">🔑 API-Schlüssel einfügen</button></div>`;
+  $('status').textContent = '';
+  $('sortBar').style.display = 'none';
+}
+
+function openSettings(){
+  $('apiKey').value = store.get(LS.key, '');
+  $('channels').value = store.get(LS.ch, DEFAULT_CHANNELS).join('\n');
+  $('settings').showModal();
+}
+$('settingsBtn').onclick = openSettings;
+$('settings').addEventListener('close', () => {
+  if ($('settings').returnValue !== 'save') return;
+  store.set(LS.key, $('apiKey').value.trim());
+  store.set(LS.ch, $('channels').value.split('\n').map(s => s.trim()).filter(Boolean));
+  load();
+});
+
+function schedule(){
+  clearInterval(timer);
+  const s = +$('interval').value;
+  store.set(LS.interval, s);
+  if (s) timer = setInterval(() => { if (!document.hidden) load(); }, s * 1000);
+}
+$('interval').value = String(store.get(LS.interval, 300));
+$('interval').onchange = schedule;
+$('sort').value = store.get(LS.sort, 'order');
+$('sort').onchange = () => { store.set(LS.sort, $('sort').value); render(); };
+$('refresh').onclick = load;
+document.addEventListener('visibilitychange', () => { if (!document.hidden) load(); });
+
+schedule();
+load();
+</script>
+</body>
+</html>
