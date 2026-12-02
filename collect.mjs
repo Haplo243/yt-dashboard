@@ -37,5 +37,41 @@ for (const c of j.items || []) point.c[c.id] = [+c.statistics.viewCount || 0, +c
 
 hist.points.push(point);
 hist.points = hist.points.filter(p => point.t - p.t < KEEP_MS);
+
+// ---- Wiedergabezeit (YouTube Analytics, braucht eine Anmeldung pro Kanal) ----
+// Secrets: GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET, YT_RT_1 … YT_RT_8 (ein Zugangscode pro Kanal).
+// Google liefert die Wiedergabezeit nur pro Tag und 2–3 Tage verzögert, daher reicht ein Abruf alle 6 Stunden.
+const CID = process.env.GOOGLE_CLIENT_ID, CSEC = process.env.GOOGLE_CLIENT_SECRET;
+const tokens = Object.keys(process.env).filter(k => /^YT_RT_\d+$/.test(k)).sort().map(k => [k, process.env[k].trim()]).filter(([, v]) => v);
+const due = !hist.watch || Date.now() - hist.watch.t > 6 * 3600e3 || process.env.GITHUB_EVENT_NAME === 'workflow_dispatch';
+if (CID && CSEC && tokens.length && due) {
+  const watch = { t: Date.now(), ch: {}, errors: {} };
+  const day = d => d.toISOString().slice(0, 10);
+  const end = new Date(), start = new Date(Date.now() - 35 * 864e5);
+  for (const [name, rt] of tokens) {
+    try {
+      const tr = await fetch('https://oauth2.googleapis.com/token', {
+        method: 'POST',
+        body: new URLSearchParams({ client_id: CID, client_secret: CSEC, refresh_token: rt, grant_type: 'refresh_token' })
+      }).then(r => r.json());
+      if (!tr.access_token) throw new Error('Anmeldung abgelaufen (' + (tr.error || 'unbekannt') + ')');
+      const auth = { headers: { Authorization: 'Bearer ' + tr.access_token } };
+      const me = await fetch('https://www.googleapis.com/youtube/v3/channels?part=id&mine=true', auth).then(r => r.json());
+      const id = me.items?.[0]?.id;
+      if (!id) throw new Error('Kein Kanal zu diesem Zugang');
+      const q = new URLSearchParams({ ids: 'channel==MINE', startDate: day(start), endDate: day(end),
+        metrics: 'estimatedMinutesWatched,views', dimensions: 'day', sort: 'day' });
+      const rep = await fetch('https://youtubeanalytics.googleapis.com/v2/reports?' + q, auth).then(r => r.json());
+      if (rep.error) throw new Error(rep.error.message);
+      watch.ch[id] = (rep.rows || []).map(([d, min, v]) => [d, min, v]);
+      console.log(name, '→', id, (rep.rows || []).length, 'Tage');
+    } catch (e) {
+      watch.errors[name] = String(e.message || e);
+      console.warn(name, 'Fehler:', watch.errors[name]);
+    }
+  }
+  hist.watch = watch;
+}
+
 fs.writeFileSync('history.json', JSON.stringify(hist));
 console.log('Gespeichert:', Object.keys(point.c).length, 'Kanäle,', hist.points.length, 'Messpunkte');

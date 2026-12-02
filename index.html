@@ -44,6 +44,8 @@
   .ch-stats>div+div{border-left:1px solid var(--line)}
   .ch-stats .n{font-size:20px;font-weight:700;font-variant-numeric:tabular-nums}
   .ch-stats .l{color:var(--muted);font-size:12px}
+  .watch{padding:10px 16px;border-bottom:1px solid var(--line);font-size:13px;color:var(--muted)}
+  .watch b{color:var(--text)}
   .spark{padding:8px 16px 0;height:46px}
   .spark svg{width:100%;height:38px}
   .vids{padding:8px 8px 12px}
@@ -241,6 +243,7 @@ async function load(){
         order: idx, id, c, cur, hist: pts,
         views48: cur.views - from.views,
         subs48: cur.subs - from.subs,
+        watch: watchStats(server?.watch?.ch?.[id]),
         full48: !!before,
         since48: from.t,
         todayViews: cur.views - todayBase.views,
@@ -273,6 +276,18 @@ function ago(iso){
   if (s < 86400*365) return Math.round(s/86400/30) + ' Mon';
   return Math.round(s/86400/365) + ' J';
 }
+// Wiedergabezeit aus den Tageswerten [Datum, Minuten, Aufrufe] des Sammlers
+function watchStats(rows){
+  if (!rows || !rows.length) return null;
+  const last = rows[rows.length - 1][0];
+  const sumDays = n => {
+    const from = new Date(new Date(last).getTime() - (n - 1) * 864e5).toISOString().slice(0, 10);
+    return rows.filter(r => r[0] >= from).reduce((s, r) => s + r[1], 0) / 60;
+  };
+  return { h7: sumDays(7), h28: sumDays(28), until: last, days: rows };
+}
+const hf = new Intl.NumberFormat('de-DE', {maximumFractionDigits: 1});
+const fmtDay = iso => new Date(iso + 'T12:00:00').toLocaleDateString('de-DE', {day:'numeric', month:'numeric'});
 function label48(full, since){
   if (full) return '48 Std';
   const d = new Date(since), today = new Date().toDateString() === d.toDateString();
@@ -292,11 +307,13 @@ function render(){
   const T = lastData.reduce((a,d) => (a.subs+=d.cur.subs, a.views+=d.cur.views, a.videos+=d.cur.videos, a.tv+=d.todayViews, a.ts+=d.todaySubs, a.v48+=d.views48, a.s48+=d.subs48, a), {subs:0,views:0,videos:0,tv:0,ts:0,v48:0,s48:0});
   const full = lastData.every(d => d.full48);
   const oldest = Math.max(...lastData.map(d => d.since48));
+  const W = lastData.filter(d => d.watch).reduce((a,d) => (a.n++, a.h7+=d.watch.h7, a.h28+=d.watch.h28, a.until = !a.until || d.watch.until < a.until ? d.watch.until : a.until, a), {n:0,h7:0,h28:0,until:''});
   $('totals').innerHTML = `
     <div class="stat hl"><div class="label">Aufrufe ${label48(full, oldest)}</div><div class="value">${nf.format(T.v48)}</div></div>
     <div class="stat hl"><div class="label">Neue Abos ${label48(full, oldest)}</div><div class="value">${T.s48 > 0 ? "+" : ""}${nf.format(T.s48)}</div></div>
     <div class="stat"><div class="label">Abonnenten gesamt</div><div class="value">${nf.format(T.subs)}</div>${delta(T.ts,'heute')}</div>
     <div class="stat"><div class="label">Aufrufe gesamt</div><div class="value">${nf.format(T.views)}</div>${delta(T.tv,'heute')}</div>
+    ${W.n ? `<div class="stat"><div class="label">Wiedergabezeit 7 Tage</div><div class="value">${hf.format(W.h7)} Std</div><span class="status">28 Tage: ${hf.format(W.h28)} Std · bis ${fmtDay(W.until)}</span></div>` : ''}
     <div class="stat"><div class="label">Videos gesamt</div><div class="value">${nf.format(T.videos)}</div></div>`;
 
   const sort = $('sort').value;
@@ -323,6 +340,9 @@ function render(){
         <div><div class="n">${nf.format(d.cur.views)}</div><div class="l">Aufrufe</div>${delta(d.todayViews)}</div>
         <div><div class="n">${nf.format(d.views48)}</div><div class="l">Aufrufe ${label48(d.full48, d.since48)}</div><span class="status" style="font-size:12px">${nf.format(d.cur.videos)} Videos</span></div>
       </div>
+      <div class="watch">⏱ Wiedergabezeit: ${d.watch
+        ? `<b>${hf.format(d.watch.h7)} Std</b> in 7 Tagen · <b>${hf.format(d.watch.h28)} Std</b> in 28 Tagen <span class="status">(bis ${fmtDay(d.watch.until)})</span>`
+        : '<span class="status">noch nicht verbunden</span>'}</div>
       <div class="spark">${spark(d.hist)}</div>
       <div class="vids">${d.videos.map(v => {
         const st = v.statistics||{}, views = +st.viewCount||0;
