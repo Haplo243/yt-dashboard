@@ -27,6 +27,14 @@ jobs:
       - name: Zahlen abrufen
         env:
           YT_API_KEY: ${{ secrets.YT_API_KEY }}
+          GOOGLE_CLIENT_ID: ${{ secrets.GOOGLE_CLIENT_ID }}
+          GOOGLE_CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
+          YT_RT_1: ${{ secrets.YT_RT_1 }}
+          YT_RT_2: ${{ secrets.YT_RT_2 }}
+          YT_RT_3: ${{ secrets.YT_RT_3 }}
+          YT_RT_4: ${{ secrets.YT_RT_4 }}
+          YT_RT_5: ${{ secrets.YT_RT_5 }}
+          YT_RT_6: ${{ secrets.YT_RT_6 }}
         run: node collect.mjs
       - name: Im Zweig "data" speichern
         run: |
