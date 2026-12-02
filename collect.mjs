@@ -35,6 +35,7 @@ const j = await api('channels', { part: 'snippet,statistics,contentDetails', id:
 const point = { t: Date.now(), c: {} };
 // Alles, was die Seite anzeigt, steht in history.json: Die Seite braucht so keinen API-Schlüssel.
 const channels = {};
+const vidViews = {}, vidCh = {}; // Aufrufe jedes Videos (für das Top-Video im Tagesbericht)
 // Pro Kanal: [Gesamtaufrufe laut Kanal, Abos, Summe der Aufrufe aller Videos].
 // YouTube aktualisiert die Kanal-Gesamtaufrufe nur selten, die Video-Aufrufe dagegen laufend.
 for (const c of j.items || []) {
@@ -52,7 +53,7 @@ for (const c of j.items || []) {
     for (let i = 0; i < vids.length; i += 50) {
       const part = i === 0 ? 'snippet,statistics,liveStreamingDetails' : 'statistics';
       const v = await api('videos', { part, id: vids.slice(i, i + 50).join(','), maxResults: 50 });
-      for (const x of v.items || []) { sum += +x.statistics.viewCount || 0; byId[x.id] = x; }
+      for (const x of v.items || []) { sum += +x.statistics.viewCount || 0; byId[x.id] = x; vidViews[x.id] = +x.statistics.viewCount || 0; vidCh[x.id] = c.id; }
     }
     recent = vids.slice(0, 5).map(id => byId[id]).filter(v => v?.snippet).map(v => ({
       id: v.id, title: v.snippet.title, thumb: v.snippet.thumbnails?.medium?.url || '',
@@ -70,6 +71,11 @@ for (const c of j.items || []) {
 hist.updated = point.t;
 hist.order = handles.map(h => hist.ids[h]).filter(id => channels[id]);
 hist.channels = channels;
+
+// Stand jedes Videos zu Tagesbeginn merken (Wiener Zeit), damit der Tagesbericht das Top-Video des Tages kennt
+const dayOf = t => new Date(t).toLocaleDateString("sv-SE", { timeZone: "Europe/Vienna" }); // JJJJ-MM-TT
+const today = dayOf(point.t);
+if (Object.keys(vidViews).length && (!hist.vidBase || hist.vidBase.day !== today)) hist.vidBase = { day: today, t: point.t, v: vidViews };
 
 hist.points.push(point);
 hist.points = hist.points.filter(p => point.t - p.t < KEEP_MS);
@@ -113,8 +119,6 @@ if (CID && CSEC && tokens.length && due) {
 const NTFY = (process.env.NTFY_TOPIC || '').trim();
 if (NTFY) {
   const sent = (hist.notified ||= {});
-  const dayOf = t => new Date(t).toLocaleDateString('sv-SE', { timeZone: 'Europe/Vienna' }); // JJJJ-MM-TT
-  const today = dayOf(point.t);
   const msgs = [];
   const MILESTONES = [10, 25, 50, 75, 100, 150, 200, 250, 300, 400, 500, 750, 1000, 1500, 2000, 2500, 3000, 4000, 5000, 7500, 10000, 15000, 20000, 25000, 50000, 100000];
   if (!sent.welcome) {
@@ -143,6 +147,34 @@ if (NTFY) {
         msgs.push({ title: `🚀 ${ch.title} läuft heute stark`, message: `Heute schon ${nf(todayViews)} Aufrufe – sonst etwa ${nf(Math.round(avg))} am Tag.`, tags: ['rocket'] });
         sent[boomKey] = true;
       }
+    }
+  }
+  // Tagesbericht: einmal am Abend ab 21 Uhr (Wiener Zeit)
+  const hour = +new Date(point.t).toLocaleString("en-GB", { timeZone: "Europe/Vienna", hour: "2-digit", hour12: false });
+  if ((hour >= 21 || process.env.DAILY_TEST === "1") && !sent["daily-" + today]) {
+    sent["daily-" + today] = true;
+    const rowsD = (hist.order || []).map(id => {
+      const cur = point.c[id];
+      const base = [...hist.points].reverse().find(p => dayOf(p.t) !== today && p.c?.[id]?.length > 2);
+      if (!cur || cur.length < 3 || !base) return null;
+      return { name: hist.channels[id].title, views: Math.max(0, cur[2] - base.c[id][2]), subs: cur[1] - base.c[id][1] };
+    }).filter(Boolean);
+    if (rowsD.length) {
+      rowsD.sort((a, b) => b.views - a.views);
+      const totV = rowsD.reduce((s, r) => s + r.views, 0), totS = rowsD.reduce((s, r) => s + r.subs, 0);
+      const sg = n => (n > 0 ? "+" : "") + nf(n);
+      const lines = rowsD.map(r => `${r.name}: ${nf(r.views)} Aufrufe, ${sg(r.subs)} Abos`);
+      // Top-Video des Tages (nur wenn der Tagesstand von kurz nach Mitternacht stammt)
+      const vb = hist.vidBase;
+      if (vb && vb.day === today && +new Date(vb.t).toLocaleString("en-GB", { timeZone: "Europe/Vienna", hour: "2-digit", hour12: false }) < 3) {
+        const top = Object.entries(vidViews).map(([v, n]) => [v, n - (vb.v[v] || 0)]).sort((a, b) => b[1] - a[1])[0];
+        if (top && top[1] > 0) {
+          let title = (hist.channels[vidCh[top[0]]]?.recent || []).find(r => r.id === top[0])?.title;
+          if (!title) title = (await api("videos", { part: "snippet", id: top[0] }).catch(() => null))?.items?.[0]?.snippet?.title;
+          if (title) lines.push(`🔥 Top-Video: ${title} (+${nf(top[1])})`);
+        }
+      }
+      msgs.push({ title: `📊 Dein Tag: ${nf(totV)} Aufrufe · ${sg(totS)} Abos`, message: lines.join("\n"), tags: ["bar_chart"] });
     }
   }
   // Probleme mit der Wiedergabezeit (z. B. Anmeldung abgelaufen): höchstens einmal am Tag melden
